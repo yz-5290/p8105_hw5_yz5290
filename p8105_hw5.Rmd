@@ -1,0 +1,195 @@
+---
+title: "p8105_hw5_yz5290"
+output: html_document
+date: "2025-11-11"
+---
+
+
+Problem1
+```{r}
+library(tidyverse)
+library(rvest)
+library(broom)
+```
+
+```{r}
+same_birth = function(n) {
+  birthdays = sample(1:365, size = n, replace = TRUE)
+  any(duplicated(birthdays))
+}
+results = tibble(
+  group_size = 2:50,
+  prob_shared = map_dbl(group_size, function(n) {
+    mean(replicate(10000, same_birth(n)))
+  })
+)
+results
+```
+
+
+```{r}
+#make a plot
+results |>
+  ggplot(aes(x = group_size, y = prob_shared)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "probability of sharing same birthday",
+    x = "number",
+    y = "probability of shareing same birthday"
+  ) +
+  theme_minimal()
+
+```
+# the graph shows an exponentional growth. Around 22.5 person, the probability is approximately 0. 
+
+problem2
+```{r}
+n = 30
+sigma = 5
+mu_values = 0:6
+alpha = 0.05
+```
+
+
+```{r}
+sim_results = map_dfr(mu_values, function(mu_true) {
+  replicate(5000, {
+    x = rnorm(n, mean = mu_true, sd = sigma)
+    test = t.test(x, mu = 0)
+    tibble(
+      mu_true = mu_true,
+      mu_hat = mean(x),
+      p_value = test$p.value
+    )
+  }, simplify = FALSE)|>bind_rows()
+})
+#power summary
+power_summary = sim_results |>
+  group_by(mu_true) |>
+  summarize(power = mean(p_value < alpha))
+
+#mean estimate
+mu_summary = sim_results |>
+  group_by(mu_true) |>
+  summarize(
+    mean_mu_hat_all = mean(mu_hat),
+    mean_mu_hat_sig = mean(mu_hat[p_value < alpha], na.rm = TRUE)
+  )
+
+#combine
+combined = left_join(power_summary, mu_summary, by = "mu_true")
+```
+
+plot1
+```{r}
+p1 = combined |>
+  ggplot(aes(x = mu_true, y = power)) +
+  geom_line(color = "blue", linewidth = 1) +
+  geom_point() +
+  labs(
+    title = "Power vs True Mean",
+    x = "True Mean",
+    y = "Power reject H₀"
+  ) +
+  theme_minimal()
+p1
+```
+
+plot2
+```{r}
+p2 = combined |>
+  ggplot(aes(x = mu_true, y = mean_mu_hat_all)) +
+  geom_line(color = "green", linewidth = 1) +
+  geom_point()+
+  labs(
+    title = "Average Estimated Mean",
+    x = "True Mean",
+    y = "Average mean"
+  ) +
+  theme_minimal()
+p2
+```
+
+2. it's a linear graph. 
+
+
+p3
+```{r}
+p3 = combined |>
+  ggplot(aes(x = mu_true, y = mean_mu_hat_sig)) +
+  geom_line(color = "red", linewidth = 1) +
+  geom_point() +
+  labs(
+    title = "Average Estimated Mean",
+    x = "True Mean",
+    y = "Average mean"
+  ) +
+  theme_minimal()
+p3
+```
+
+No, it is not approximately equal to the true mean because when true mean is small, the average mean is overestimated. (when true mean smaller than 2)
+
+
+Problem3
+```{r}
+homicides = read_csv("data/homicide-data.csv")
+
+```
+
+
+```{r}
+homicides = 
+  homicides |>
+  mutate(city_state = paste(city, state))
+city_summary = homicides |>
+  group_by(city_state) |>
+  summarize(
+    total = n(),
+    unsolved = sum(disposition %in% c("Closed without arrest", "Open/No arrest"))
+  ) |>
+  ungroup()
+```
+
+baltimore
+```{r}
+baltimore = city_summary|>
+  filter(city_state=="Baltimore MD")
+
+baltimore_test = prop.test(baltimore$unsolved,baltimore$total)
+
+baltimore_tidy = broom::tidy(baltimore_test)
+baltimore_tidy |> 
+  select(estimate, conf.low, conf.high)|>
+  knitr::kable()
+baltimore_tidy
+```
+
+
+
+
+```{r}
+city_results= 
+  city_summary |>
+  mutate(
+    test = map2(unsolved, total, ~ prop.test(.x, .y)),
+    tidy = map(test, tidy)
+  ) |>
+  unnest(tidy)
+city_results |>
+  mutate(city_state = fct_reorder(city_state, estimate)) |>
+  ggplot(aes(x = city_state, y = estimate)) +
+  geom_point() +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2) +
+  labs(
+    x = "City State",
+    y = "Proportion of Unsolved Homicides by City",
+    title = "Estimated Proportion of Unsolved Homicides by City"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 70)
+  )
+```
+
